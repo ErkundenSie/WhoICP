@@ -595,6 +595,22 @@ body {
   border-color: #c5d2ce;
 }
 
+.ai-trigger-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.section-pending {
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.section-pending .skeleton-line {
+  margin: 0;
+}
+
 .ai-head {
   display: flex;
   align-items: center;

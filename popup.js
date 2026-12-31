@@ -1,6 +1,6 @@
 import { normalizeDomainInput, parseHttpHostname } from "./lib/domain.js";
 import { DEFAULT_OPTIONS, ERROR_MSG, queryDomain } from "./lib/query.js";
-import { DEFAULT_AI_OPTIONS, analyzeWebsiteTrust } from "./lib/ai.js";
+import { DEFAULT_AI_OPTIONS, analyzeWebsiteTrust, getCachedAiTrust } from "./lib/ai.js";
 
 const contentEl = document.getElementById("content");
 const domainInput = document.getElementById("domain-input");
@@ -186,7 +186,7 @@ function renderError(message, showRetry = true) {
   contentEl.append(card);
 }
 
-function renderAiIdle(aiCard, hostname, data) {
+function renderAiIdle(aiCard, hostname, data, isPendingData = false) {
   aiCard.className = "ai-card";
   aiCard.replaceChildren();
 
@@ -200,6 +200,12 @@ function renderAiIdle(aiCard, hostname, data) {
     cfgBtn.type = "button";
     cfgBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
     bar.append(textBox, cfgBtn);
+  } else if (isPendingData) {
+    textBox.append(el("p", "ai-bar-sub", "正在收集备案与域名数据，完成后即可鉴别"));
+    const waitBtn = el("button", "ai-trigger-btn subtle", "准备中");
+    waitBtn.type = "button";
+    waitBtn.disabled = true;
+    bar.append(textBox, waitBtn);
   } else {
     textBox.append(el("p", "ai-bar-sub", "综合域名、备案、WHOIS 与节点特征判断是否为官网"));
     const runBtn = el("button", "ai-trigger-btn", "AI 鉴别");
@@ -367,14 +373,22 @@ async function runAiAnalysis(aiCard, hostname, data, forceRefresh = false) {
   }
 }
 
-function renderResult(data, hostname) {
+function createPendingSection(title, subtitle) {
+  const sec = createSection(title, subtitle);
+  const box = el("div", "section-pending");
+  box.append(el("div", "skeleton-line wide"), el("div", "skeleton-line"));
+  sec.append(box);
+  return sec;
+}
+
+function renderResult(data, hostname, { isPartial = false, querySeq = activeQuerySeq } = {}) {
   contentEl.replaceChildren();
 
   if (data.warn) {
     contentEl.append(el("div", "banner banner-warn", data.warn));
   }
 
-  if (data.msg && !data.icp && !data.whois && !data.dns) {
+  if (!isPartial && data.msg && !data.icp && !data.whois && !data.dns) {
     renderError(data.msg);
     return;
   }
@@ -383,99 +397,132 @@ function renderResult(data, hostname) {
     contentEl.append(el("div", "banner banner-warn", data.msg));
   }
 
+  const pending = data._pending || {};
+
   // 0. AI Trust & Official-Site Card (top of panel, before ICP)
   const aiCard = el("section", "ai-card");
-  renderAiIdle(aiCard, hostname, data);
+  renderAiIdle(aiCard, hostname, data, isPartial);
   contentEl.append(aiCard);
-  if (currentOptions.ai_enabled && currentOptions.ai_auto_analyze) {
-    void runAiAnalysis(aiCard, hostname, data, false);
+
+  if (!isPartial && currentOptions.ai_enabled) {
+    const isSameAsActiveTab = activeTabInfo.hostname === hostname;
+    void getCachedAiTrust({
+      hostname,
+      protocol: isSameAsActiveTab ? activeTabInfo.protocol : "",
+      pageTitle: isSameAsActiveTab ? activeTabInfo.title : "",
+      data,
+      aiOptions: currentOptions,
+      cacheTtlMinutes: currentOptions.cache_ttl_minutes,
+      storage: chrome.storage?.local
+    }).then((cachedVerdict) => {
+      if (querySeq !== activeQuerySeq || !aiCard.isConnected) return;
+      if (cachedVerdict) {
+        renderAiVerdict(aiCard, cachedVerdict, hostname, data);
+      } else if (currentOptions.ai_auto_analyze) {
+        void runAiAnalysis(aiCard, hostname, data, false);
+      }
+    });
   }
 
   // 1. ICP section
-  if (currentOptions.show_icp && data.icp) {
-    const sec = createSection("ICP 备案", "主体与许可证");
-    if (data.icp.subject && data.icp.website) {
-      const list = el("div", "row-list");
-      list.append(createRow("备案类型", data.icp.subject.nature || "-"));
+  if (currentOptions.show_icp) {
+    if (data.icp) {
+      const sec = createSection("ICP 备案", "主体与许可证");
+      if (data.icp.subject && data.icp.website) {
+        const list = el("div", "row-list");
+        list.append(createRow("备案类型", data.icp.subject.nature || "-"));
 
-      const sponsorVal = el("div", "value");
-      const sponsorName = data.icp.subject.name || "-";
-      if (data.icp.subject.nature === "企业" && sponsorName !== "-") {
-        const link = el("a", "iq-link", sponsorName);
-        link.href = `https://www.tianyancha.com/search?key=${encodeURIComponent(sponsorName)}`;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        sponsorVal.append(link);
+        const sponsorVal = el("div", "value");
+        const sponsorName = data.icp.subject.name || "-";
+        if (data.icp.subject.nature === "企业" && sponsorName !== "-") {
+          const link = el("a", "iq-link", sponsorName);
+          link.href = `https://www.tianyancha.com/search?key=${encodeURIComponent(sponsorName)}`;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          sponsorVal.append(link);
+        } else {
+          sponsorVal.textContent = sponsorName;
+        }
+        list.append(createRow("主办方", sponsorVal));
+        const license = data.icp.website.license || data.icp.subject.license || "-";
+        if (license !== "-") {
+          const licBtn = el("button", "copyable-text", license);
+          licBtn.type = "button";
+          licBtn.title = "点击复制备案号";
+          licBtn.addEventListener("click", () => copyValue(license));
+          const licWrap = el("div", "value");
+          licWrap.append(licBtn);
+          list.append(createRow("备案号", licWrap));
+        } else {
+          list.append(createRow("备案号", "-"));
+        }
+        if (data.icp.website.domain) {
+          list.append(createRow("备案域名", data.icp.website.domain));
+        }
+        if (data.icp.subject.updateTime) {
+          list.append(createRow("审核日期", formatDate(data.icp.subject.updateTime)));
+        }
+        sec.append(list);
       } else {
-        sponsorVal.textContent = sponsorName;
+        sec.append(el("p", "empty-copy", data.icp.msg || "未查询到 ICP 备案信息"));
       }
-      list.append(createRow("主办方", sponsorVal));
-      const license = data.icp.website.license || data.icp.subject.license || "-";
-      if (license !== "-") {
-        const licBtn = el("button", "copyable-text", license);
-        licBtn.type = "button";
-        licBtn.title = "点击复制备案号";
-        licBtn.addEventListener("click", () => copyValue(license));
-        const licWrap = el("div", "value");
-        licWrap.append(licBtn);
-        list.append(createRow("备案号", licWrap));
-      } else {
-        list.append(createRow("备案号", "-"));
-      }
-      if (data.icp.website.domain) {
-        list.append(createRow("备案域名", data.icp.website.domain));
-      }
-      if (data.icp.subject.updateTime) {
-        list.append(createRow("审核日期", formatDate(data.icp.subject.updateTime)));
-      }
-      sec.append(list);
-    } else {
-      sec.append(el("p", "empty-copy", data.icp.msg || "未查询到 ICP 备案信息"));
+      contentEl.append(sec);
+    } else if (pending.icp) {
+      contentEl.append(createPendingSection("ICP 备案", "查询中..."));
     }
-    contentEl.append(sec);
   }
 
   // 2. WHOIS section
-  if (currentOptions.show_whois && data.whois) {
-    const sec = createSection("WHOIS", "注册商与域名状态");
-    const list = el("div", "row-list");
-    list.append(createRow("域名状态", createChipList(data.whois["Domain Status"], formatDomainStatus)));
-    list.append(createRow("DNS 服务器", createChipList(data.whois["Name Server"])));
-    list.append(createRow("注册日期", formatDateTime(data.whois["Created Date"])));
-    list.append(createRow("更新日期", formatDateTime(data.whois["Updated Date"])));
-    list.append(createRow("截止日期", formatDateTime(data.whois["Expiry Date"])));
-    list.append(createRow("注册商", data.whois.Registrar || "-"));
-    if (data.whois["Registrant Organization"]) {
-      list.append(createRow("所属机构", data.whois["Registrant Organization"]));
+  if (currentOptions.show_whois) {
+    if (data.whois) {
+      const sec = createSection("WHOIS", "注册商与域名状态");
+      const list = el("div", "row-list");
+      list.append(createRow("域名状态", createChipList(data.whois["Domain Status"], formatDomainStatus)));
+      list.append(createRow("DNS 服务器", createChipList(data.whois["Name Server"])));
+      list.append(createRow("注册日期", formatDateTime(data.whois["Created Date"])));
+      list.append(createRow("更新日期", formatDateTime(data.whois["Updated Date"])));
+      list.append(createRow("截止日期", formatDateTime(data.whois["Expiry Date"])));
+      list.append(createRow("注册商", data.whois.Registrar || "-"));
+      if (data.whois["Registrant Organization"]) {
+        list.append(createRow("所属机构", data.whois["Registrant Organization"]));
+      }
+      if (data.whois["Registrant Country"]) {
+        list.append(createRow("注册属地", data.whois["Registrant Country"]));
+      }
+      sec.append(list);
+      contentEl.append(sec);
+    } else if (pending.whois) {
+      contentEl.append(createPendingSection("WHOIS", "查询中..."));
     }
-    if (data.whois["Registrant Country"]) {
-      list.append(createRow("注册属地", data.whois["Registrant Country"]));
-    }
-    sec.append(list);
-    contentEl.append(sec);
   }
 
   // 3. DNS section
-  if (currentOptions.show_dns && data.dns) {
-    const sec = createSection("DNS 解析", "记录与归属地");
-    const list = el("div", "row-list");
-    list.append(createRow("A 记录", createChipList(data.dns.A)));
-    if (Array.isArray(data.dns.AAAA) && data.dns.AAAA.length > 0) {
-      list.append(createRow("AAAA", createChipList(data.dns.AAAA)));
+  if (currentOptions.show_dns) {
+    if (data.dns) {
+      const sec = createSection("DNS 解析", "记录与归属地");
+      const list = el("div", "row-list");
+      list.append(createRow("A 记录", createChipList(data.dns.A)));
+      if (Array.isArray(data.dns.AAAA) && data.dns.AAAA.length > 0) {
+        list.append(createRow("AAAA", createChipList(data.dns.AAAA)));
+      }
+      if (Array.isArray(data.dns.CNAME) && data.dns.CNAME.length > 0) {
+        list.append(createRow("CNAME", createChipList(data.dns.CNAME)));
+      }
+      list.append(createRow("NS 记录", createChipList(data.dns.NS)));
+      if (data.dns.GEO) {
+        list.append(createRow("地理位置", data.dns.GEO.area || "-"));
+        list.append(createRow("运营商", data.dns.GEO.isp || "-"));
+      }
+      sec.append(list);
+      contentEl.append(sec);
+    } else if (pending.dns) {
+      contentEl.append(createPendingSection("DNS 解析", "查询中..."));
     }
-    if (Array.isArray(data.dns.CNAME) && data.dns.CNAME.length > 0) {
-      list.append(createRow("CNAME", createChipList(data.dns.CNAME)));
-    }
-    list.append(createRow("NS 记录", createChipList(data.dns.NS)));
-    if (data.dns.GEO) {
-      list.append(createRow("地理位置", data.dns.GEO.area || "-"));
-      list.append(createRow("运营商", data.dns.GEO.isp || "-"));
-    }
-    sec.append(list);
-    contentEl.append(sec);
   }
 
-  if (data._fromCache) {
+  if (isPartial) {
+    resetSourceBadge("加载中...");
+  } else if (data._fromCache) {
     sourceBadge.textContent = "已缓存";
     sourceBadge.title = "来自本地缓存，点击立即刷新";
     sourceBadge.classList.add("clickable");
@@ -514,10 +561,14 @@ async function runQuery(hostname, forceRefresh = false) {
     const data = await queryDomain(hostname, currentOptions, {
       forceRefresh,
       storage: chrome.storage?.local,
-      signal: controller.signal
+      signal: controller.signal,
+      onPartial: (partial) => {
+        if (seq !== activeQuerySeq || controller.signal.aborted) return;
+        renderResult(partial, hostname, { isPartial: true, querySeq: seq });
+      }
     });
     if (seq !== activeQuerySeq) return;
-    renderResult(data, hostname);
+    renderResult(data, hostname, { isPartial: false, querySeq: seq });
   } catch (err) {
     if (seq !== activeQuerySeq || controller.signal.aborted) return;
     renderError(ERROR_MSG.server);
@@ -598,12 +649,11 @@ optionsBtn?.addEventListener("click", () => {
 });
 
 async function init() {
-  const loaded = await loadOptionsAndSecrets();
+  const [loaded, tab] = await Promise.all([loadOptionsAndSecrets(), getActiveTabInfo()]);
   currentOptions = loaded.options;
   currentAiApiKey = loaded.apiKey;
   resetSourceBadge();
 
-  const tab = await getActiveTabInfo();
   const hostname = parseHttpHostname(tab.url);
   if (hostname) {
     activeTabInfo = {
