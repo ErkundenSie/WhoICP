@@ -213,11 +213,17 @@ function renderResult(data) {
   }
 
   if (data._fromCache) {
-    sourceBadge.textContent = "已缓存 · 点击刷新更新";
+    sourceBadge.textContent = "已缓存";
+    sourceBadge.title = "来自本地缓存，点击立即刷新";
+    sourceBadge.classList.add("clickable");
   } else if (data._meta?.source === "direct") {
-    sourceBadge.textContent = "内置直连模式";
+    sourceBadge.textContent = "直连";
+    sourceBadge.title = "内置免 Token 直连查询";
+    sourceBadge.classList.remove("clickable");
   } else {
     sourceBadge.textContent = "自定义 API";
+    sourceBadge.title = "自定义后端 API 查询";
+    sourceBadge.classList.remove("clickable");
   }
 }
 
@@ -273,13 +279,22 @@ refreshBtn.addEventListener("click", () => {
   }
 });
 
+sourceBadge?.addEventListener("click", () => {
+  if (!sourceBadge.classList.contains("clickable")) return;
+  const target = normalizeDomainInput(domainInput.value) || currentDomain;
+  if (target) {
+    runQuery(target, true);
+  }
+});
+
 optionsBtn?.addEventListener("click", () => {
   chrome.runtime.openOptionsPage();
 });
 
 async function init() {
   currentOptions = await loadOptions();
-  sourceBadge.textContent = currentOptions.query_mode === "custom" ? "自定义 API" : "内置直连模式";
+  sourceBadge.textContent = currentOptions.query_mode === "custom" ? "自定义 API" : "直连";
+  sourceBadge.classList.remove("clickable");
 
   const activeUrl = await getActiveTabUrl();
   const hostname = parseHttpHostname(activeUrl);
