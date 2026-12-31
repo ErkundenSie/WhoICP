@@ -35,6 +35,26 @@
     "storage"
   ],
   "host_permissions": [
+    "https://uapis.cn/*",
+    "https://dns.alidns.com/*",
+    "https://cloudflare-dns.com/*",
+    "https://whois.pconline.com.cn/*",
+    "https://ipwho.is/*",
+    "https://rdap.verisign.com/*",
+    "https://rdap.publicinterestregistry.org/*",
+    "https://rdap.identitydigital.services/*",
+    "https://pubapi.registry.google/*",
+    "https://rdap.registry.co/*",
+    "https://rdap.centralnic.com/*",
+    "https://rdap.zdnsgtld.com/*",
+    "https://rdap.gname-dns.com/*",
+    "https://tld-rdap.verisign.com/*",
+    "https://rdap.nic.tv/*",
+    "https://rdap.registry.cloud/*",
+    "https://rdap.gmoregistry.net/*",
+    "https://rdap.nic.club/*"
+  ],
+  "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
   ]

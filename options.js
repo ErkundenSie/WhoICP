@@ -55,7 +55,18 @@ clearCacheBtn.addEventListener("click", async () => {
   }
 });
 
-form.addEventListener("submit", (e) => {
+async function ensureHostPermission(parsedUrl) {
+  if (!chrome.permissions?.request) return true;
+  const originPattern = `${parsedUrl.protocol}//${parsedUrl.hostname}/*`;
+  try {
+    const granted = await chrome.permissions.request({ origins: [originPattern] });
+    return Boolean(granted);
+  } catch {
+    return false;
+  }
+}
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
   apiErrorEl.classList.add("hidden");
 
@@ -63,8 +74,9 @@ form.addEventListener("submit", (e) => {
   const apiUrl = apiUrlInput.value.trim();
 
   if (queryMode === "custom") {
+    let parsed;
     try {
-      const parsed = new URL(apiUrl);
+      parsed = new URL(apiUrl);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("bad protocol");
       }
@@ -72,6 +84,13 @@ form.addEventListener("submit", (e) => {
       apiErrorEl.textContent = "请输入有效的 HTTP 或 HTTPS API 地址";
       apiErrorEl.classList.remove("hidden");
       apiUrlInput.focus();
+      return;
+    }
+
+    const granted = await ensureHostPermission(parsed);
+    if (!granted) {
+      apiErrorEl.textContent = `未授予 ${parsed.hostname} 的网络访问权限，请允许授权后重试`;
+      apiErrorEl.classList.remove("hidden");
       return;
     }
   }
