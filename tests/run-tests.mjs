@@ -151,6 +151,40 @@ await test("trust-signals: catches brand impersonation in subdomain, hyphenated 
   });
   assert.ok(hyphenSpoof.riskFlags.some((f) => f.code === "BRAND_IMPERSONATION_DOMAIN"));
   assert.ok(hyphenSpoof.riskFlags.some((f) => f.code === "PLAIN_HTTP"));
+
+  // Shared hosting phishing pages (github.io / notion.site / pages.dev) MUST NOT inherit official brand trust
+  const ghPhish = evaluateDeterministicSignals({
+    hostname: "paypal-login.github.io",
+    rootDomain: "github.io",
+    protocol: "https",
+    pageTitle: "PayPal Login",
+    data: { whois: { Registrar: "MarkMonitor Inc." } }
+  });
+  assert.equal(ghPhish.knownOfficialBrand, null);
+  assert.equal(ghPhish.enterpriseRegistrar, null);
+  assert.equal(ghPhish.sharedHostingPlatform, "github.io");
+  assert.ok(ghPhish.riskFlags.some((f) => f.code === "BRAND_IMPERSONATION_DOMAIN"));
+
+  // Legitimate personal dev blog on github.io must have ZERO false-positive risk flags
+  const ghBlog = evaluateDeterministicSignals({
+    hostname: "alice-notes.github.io",
+    rootDomain: "github.io",
+    protocol: "https",
+    pageTitle: "Alice's Tech Notes"
+  });
+  assert.equal(ghBlog.knownOfficialBrand, null);
+  assert.equal(ghBlog.riskFlags.length, 0);
+
+  // Common English words containing brand substrings must NOT falsely trigger brand impersonation
+  for (const legit of ["purchase.com", "pineapple.com", "steamboat.com", "pinestripe.org"]) {
+    const clean = evaluateDeterministicSignals({
+      hostname: legit,
+      rootDomain: legit,
+      protocol: "https",
+      pageTitle: "Welcome"
+    });
+    assert.equal(clean.riskFlags.length, 0, `False positive on ${legit}: ${JSON.stringify(clean.riskFlags)}`);
+  }
 });
 
 await test("trust-signals: catches IDN homograph attack without falsely flagging Chinese .中国 domains", () => {

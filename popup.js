@@ -512,9 +512,11 @@ function buildSecuritySection(hostname, data) {
     }
   }
 
-  // 3. Official brand / Enterprise registrar
+  // 3. Official brand / Shared hosting / Enterprise registrar
   if (signals.knownOfficialBrand) {
     addBadge(`官方根域 · ${signals.knownOfficialBrand}`, "ok");
+  } else if (signals.sharedHostingPlatform) {
+    addBadge(`公共托管 · ${signals.sharedHostingPlatform}`, "muted", "公共免费托管平台，任何人均可创建子域名");
   }
   if (signals.enterpriseRegistrar) {
     addBadge(`企业级保护 · ${signals.enterpriseRegistrar}`, "ok", "托管于企业级防劫持域名注册商");
