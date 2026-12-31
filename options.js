@@ -9,12 +9,10 @@ const fallbackToggle = document.getElementById("fallback-to-direct");
 const showIcpToggle = document.getElementById("show-icp");
 const showWhoisToggle = document.getElementById("show-whois");
 const showDnsToggle = document.getElementById("show-dns");
-const clickToCopyToggle = document.getElementById("click-to-copy");
 const cacheTtlInput = document.getElementById("cache-ttl");
-const segButtons = [...document.querySelectorAll(".seg-btn")];
 const clearCacheBtn = document.getElementById("clear-cache-btn");
 const cacheStatusEl = document.getElementById("cache-status");
-const saveStatusText = document.getElementById("save-status-text");
+const saveStatusEl = document.getElementById("save-status");
 
 let saveTimer;
 
@@ -31,42 +29,18 @@ function syncModeVisibility() {
   }
 }
 
-function setActiveTtl(minutes) {
-  const normalized = [0, 15, 30, 60].includes(minutes) ? minutes : 30;
-  cacheTtlInput.value = String(normalized);
-  segButtons.forEach((btn) => {
-    const isMatch = Number(btn.dataset.ttl) === normalized;
-    btn.classList.toggle("active", isMatch);
-    btn.setAttribute("aria-pressed", String(isMatch));
-  });
-}
-
-async function refreshCacheCount() {
-  try {
-    const all = await chrome.storage.local.get(null);
-    const count = Object.keys(all || {}).filter((k) => k.startsWith("cache:")).length;
-    cacheStatusEl.textContent = `已缓存 ${count} 个域名`;
-  } catch {
-    cacheStatusEl.textContent = "本地缓存可用";
-  }
-}
-
 modeRadios.forEach((r) => r.addEventListener("change", syncModeVisibility));
-
-segButtons.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    setActiveTtl(Number(btn.dataset.ttl));
-  });
-});
 
 clearCacheBtn.addEventListener("click", async () => {
   const all = await chrome.storage.local.get(null);
-  const cacheKeys = Object.keys(all || {}).filter((k) => k.startsWith("cache:"));
+  const cacheKeys = Object.keys(all).filter((k) => k.startsWith("cache:"));
   if (cacheKeys.length > 0) {
     await chrome.storage.local.remove(cacheKeys);
   }
   cacheStatusEl.textContent = `已清空 ${cacheKeys.length} 条缓存`;
-  setTimeout(refreshCacheCount, 2200);
+  setTimeout(() => {
+    cacheStatusEl.textContent = "";
+  }, 2500);
 });
 
 form.addEventListener("submit", (e) => {
@@ -85,7 +59,6 @@ form.addEventListener("submit", (e) => {
     } catch {
       apiErrorEl.textContent = "请输入有效的 HTTP 或 HTTPS API 地址";
       apiErrorEl.classList.remove("hidden");
-      apiUrlInput.focus();
       return;
     }
   }
@@ -100,15 +73,14 @@ form.addEventListener("submit", (e) => {
     show_icp: showIcpToggle.checked,
     show_whois: showWhoisToggle.checked,
     show_dns: showDnsToggle.checked,
-    click_to_copy: clickToCopyToggle.checked,
     cache_ttl_minutes: ttl
   };
 
   chrome.storage.sync.set({ options }, () => {
-    saveStatusText.textContent = "设置已保存";
+    saveStatusEl.textContent = "设置已保存";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      saveStatusText.textContent = "配置已同步";
+      saveStatusEl.textContent = "";
     }, 2500);
   });
 });
@@ -123,8 +95,6 @@ chrome.storage.sync.get("options", (res) => {
   showIcpToggle.checked = opts.show_icp !== false;
   showWhoisToggle.checked = opts.show_whois !== false;
   showDnsToggle.checked = opts.show_dns !== false;
-  clickToCopyToggle.checked = opts.click_to_copy !== false;
-  setActiveTtl(Number(opts.cache_ttl_minutes ?? 30));
+  cacheTtlInput.value = String(opts.cache_ttl_minutes ?? 30);
   syncModeVisibility();
-  refreshCacheCount();
 });
