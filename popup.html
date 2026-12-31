@@ -7,42 +7,40 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <main class="popup-root">
-    <div class="popup-card">
-      <header class="popup-header">
-        <div class="brand-lockup">
-          <img src="icons/icon128.png" alt="WhoICP" />
-          <div>
-            <p>WhoICP</p>
-            <span>网站备案 · WHOIS · DNS 查询</span>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button id="refresh-btn" type="button" class="pill-btn" title="强制刷新（忽略缓存）">刷新</button>
-          <button id="options-btn" type="button" class="pill-btn">设置</button>
-        </div>
-      </header>
-
-      <form id="query-form" class="domain-bar">
+  <main class="popup-shell">
+    <form id="query-form" class="command-bar" aria-label="域名查询栏">
+      <img src="icons/icon64.png" alt="WhoICP" class="brand-icon" />
+      <div class="input-wrap">
         <input
           id="domain-input"
           type="text"
-          placeholder="输入域名查询，如 baidu.com"
+          placeholder="输入任意域名，如 baidu.com"
           autocomplete="off"
           spellcheck="false"
+          aria-label="域名或网址"
         />
-        <button id="query-btn" type="submit" class="primary-btn">查询</button>
-      </form>
+        <span id="proto-tag" class="proto-tag hidden">HTTPS</span>
+      </div>
+      <button id="query-btn" type="submit" class="query-btn">查询</button>
+    </form>
 
-      <section id="content" class="result-panel" aria-live="polite"></section>
+    <section id="content" class="bento-body" aria-live="polite"></section>
 
-      <footer class="popup-footer">
-        <a href="options.html" target="_blank" rel="noopener noreferrer">选项设置</a>
-        <a href="https://github.com/ErkundenSie/WhoICP" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <span id="source-badge" class="source-badge">直连模式</span>
-      </footer>
-    </div>
+    <footer class="swiss-footer">
+      <nav class="footer-links" aria-label="快捷入口">
+        <button id="options-btn" type="button" class="footer-link-btn">设置</button>
+        <span class="sep" aria-hidden="true">·</span>
+        <button id="refresh-btn" type="button" class="footer-link-btn" title="强制刷新（忽略缓存）">刷新</button>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="https://github.com/ErkundenSie/WhoICP" target="_blank" rel="noopener noreferrer" class="footer-link">GitHub</a>
+      </nav>
+      <div class="mode-status">
+        <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="source-badge" class="source-text">直连模式</span>
+      </div>
+    </footer>
   </main>
+  <div id="copy-toast" class="copy-toast" role="status" aria-live="polite"></div>
   <script type="module" src="popup.js"></script>
 </body>
 </html>
