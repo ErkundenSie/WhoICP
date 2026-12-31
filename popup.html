@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhoICP</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="popup-root">
+    <div class="popup-card">
+      <header class="popup-header">
+        <div class="brand-lockup">
+          <img src="icons/icon128.png" alt="WhoICP" />
+          <div>
+            <p>WhoICP</p>
+            <span>网站备案 · WHOIS · DNS 查询</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="refresh-btn" type="button" class="pill-btn" title="强制刷新（忽略缓存）">刷新</button>
+          <button id="options-btn" type="button" class="pill-btn">设置</button>
+        </div>
+      </header>
+
+      <form id="query-form" class="domain-bar">
+        <input
+          id="domain-input"
+          type="text"
+          placeholder="输入域名查询，如 baidu.com"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="query-btn" type="submit" class="primary-btn">查询</button>
+      </form>
+
+      <section id="content" class="result-panel" aria-live="polite"></section>
+
+      <footer class="popup-footer">
+        <a href="options.html" target="_blank" rel="noopener noreferrer">选项设置</a>
+        <a href="https://github.com/ErkundenSie/WhoICP" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span id="source-badge" class="source-badge">直连模式</span>
+      </footer>
+    </div>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
