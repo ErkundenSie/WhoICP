@@ -1,5 +1,5 @@
 import { getRegistrableDomain, isIpAddress, isLocalHostname, parseHttpHostname } from "./lib/domain.js";
-import { DEFAULT_OPTIONS } from "./lib/query.js";
+import { DEFAULT_OPTIONS, queryDomain } from "./lib/query.js";
 import {
   checkCloudflareSecurityBlock,
   computeToolbarRiskPresentation,
@@ -17,10 +17,13 @@ const COLOR_ICONS = {
 const GREY_ICON = "icons/icon_grey.png";
 const THREAT_CACHE_TTL_MS = 30 * 60 * 1000;
 const MAX_THREAT_CACHE = 300;
+const MAX_SESSION_PREFETCH = 300;
 
 const threatCache = new Map(); // hostname -> { threatIntel, savedAt }
 const inFlightChecks = new Map(); // hostname -> Promise<threatIntel>
-let cachedRiskBadgeEnabled = null;
+const inFlightPrefetches = new Map(); // hostname -> Promise<data>
+const sessionPrefetched = new Map(); // hostname -> { data, savedAt }
+let cachedOptions = null;
 
 function safeActionCall(fn) {
   try {
@@ -53,17 +56,16 @@ function applyPresentation(tabId, isActiveWeb, presentation) {
   });
 }
 
-async function isRiskBadgeEnabled() {
-  if (cachedRiskBadgeEnabled !== null) return cachedRiskBadgeEnabled;
+async function getOptions() {
+  if (cachedOptions) return cachedOptions;
   return new Promise((resolve) => {
     chrome.storage.sync.get("options", (res) => {
       if (chrome.runtime.lastError) {
-        resolve(true);
+        resolve({ ...DEFAULT_OPTIONS });
         return;
       }
-      const enabled = res?.options?.enable_risk_badge !== false;
-      cachedRiskBadgeEnabled = enabled;
-      resolve(enabled);
+      cachedOptions = { ...DEFAULT_OPTIONS, ...(res?.options || {}) };
+      resolve(cachedOptions);
     });
   });
 }
@@ -98,6 +100,42 @@ async function getThreatIntelCached(hostname) {
   return promise;
 }
 
+async function prefetchDomainOnce(hostname, opts) {
+  const ttlMs = Math.max(1, Number(opts.cache_ttl_minutes || 30)) * 60 * 1000;
+  const existing = sessionPrefetched.get(hostname);
+  if (existing && Date.now() - existing.savedAt < ttlMs) {
+    return existing.data;
+  }
+  if (inFlightPrefetches.has(hostname)) {
+    return inFlightPrefetches.get(hostname);
+  }
+
+  const promise = queryDomain(hostname, opts, {
+    forceRefresh: false,
+    storage: chrome.storage?.local
+  })
+    .then((data) => {
+      if (data && !data.msg) {
+        if (sessionPrefetched.size >= MAX_SESSION_PREFETCH) {
+          const oldest = sessionPrefetched.keys().next().value;
+          if (oldest) sessionPrefetched.delete(oldest);
+        }
+        sessionPrefetched.set(hostname, { data, savedAt: Date.now() });
+        if (data.security?.threatIntel?.checked) {
+          threatCache.set(hostname, { threatIntel: data.security.threatIntel, savedAt: Date.now() });
+        }
+      }
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightPrefetches.delete(hostname);
+    });
+
+  inFlightPrefetches.set(hostname, promise);
+  return promise;
+}
+
 async function updateActionStateByTab(tabId, rawUrl, rawTitle = "") {
   if (typeof tabId !== "number" || tabId < 0) return;
   const hostname = parseHttpHostname(rawUrl);
@@ -108,8 +146,11 @@ async function updateActionStateByTab(tabId, rawUrl, rawTitle = "") {
     return;
   }
 
-  const badgeEnabled = await isRiskBadgeEnabled();
-  if (!badgeEnabled) {
+  const opts = await getOptions();
+  const badgeEnabled = opts.enable_risk_badge !== false;
+  const autoPrefetch = Boolean(opts.auto_prefetch_domain);
+
+  if (!badgeEnabled && !autoPrefetch) {
     applyPresentation(tabId, true, { badgeText: "", title: "WhoICP" });
     return;
   }
@@ -120,18 +161,45 @@ async function updateActionStateByTab(tabId, rawUrl, rawTitle = "") {
   const initialThreat = cachedThreat && Date.now() - cachedThreat.savedAt < THREAT_CACHE_TTL_MS
     ? cachedThreat.threatIntel
     : null;
+  const prefetchedEntry = sessionPrefetched.get(hostname);
+  const initialData = prefetchedEntry && Date.now() - prefetchedEntry.savedAt < THREAT_CACHE_TTL_MS
+    ? prefetchedEntry.data
+    : {};
 
   // Phase 1: 0ms instant deterministic local pre-check
-  const initialPresentation = computeToolbarRiskPresentation({
-    hostname,
-    rootDomain,
-    protocol,
-    pageTitle: rawTitle || "",
-    liveSecurity: initialThreat ? { threatIntel: initialThreat } : null
-  });
+  const initialPresentation = badgeEnabled
+    ? computeToolbarRiskPresentation({
+        hostname,
+        rootDomain,
+        protocol,
+        pageTitle: rawTitle || "",
+        data: initialData,
+        liveSecurity: initialData?.security || (initialThreat ? { threatIntel: initialThreat } : null)
+      })
+    : { badgeText: "", title: "WhoICP" };
   applyPresentation(tabId, true, initialPresentation);
 
-  // Phase 2: Lightweight async Cloudflare Security DoH check (skip known brands or already high-risk)
+  // Phase 2A (Opt-in): First-visit background full domain query (ICP / WHOIS / DNS / Security; never calls paid AI)
+  if (autoPrefetch) {
+    const data = await prefetchDomainOnce(hostname, opts);
+    if (!badgeEnabled || !data) return;
+    chrome.tabs.get(tabId, (latestTab) => {
+      if (chrome.runtime.lastError || !latestTab) return;
+      if (parseHttpHostname(latestTab.url) !== hostname) return;
+      const updated = computeToolbarRiskPresentation({
+        hostname,
+        rootDomain,
+        protocol,
+        pageTitle: latestTab.title || rawTitle || "",
+        data,
+        liveSecurity: data.security || null
+      });
+      applyPresentation(tabId, true, updated);
+    });
+    return;
+  }
+
+  // Phase 2B (Default lightweight): Cloudflare Security DoH check only
   if (initialThreat || initialPresentation.level === "high" || matchKnownBrandByDomain(rootDomain)) {
     return;
   }
@@ -139,7 +207,6 @@ async function updateActionStateByTab(tabId, rawUrl, rawTitle = "") {
   const threatIntel = await getThreatIntelCached(hostname);
   if (!threatIntel.cloudflareBlocked) return;
 
-  // Verify tab still displays the same hostname before applying async high-risk alert
   chrome.tabs.get(tabId, (latestTab) => {
     if (chrome.runtime.lastError || !latestTab) return;
     if (parseHttpHostname(latestTab.url) !== hostname) return;
@@ -183,7 +250,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "sync" || !changes.options) return;
-  cachedRiskBadgeEnabled = changes.options.newValue?.enable_risk_badge !== false;
+  cachedOptions = { ...DEFAULT_OPTIONS, ...(changes.options.newValue || {}) };
   syncActiveTabIcon();
 });
 
@@ -204,13 +271,16 @@ chrome.runtime.onMessage.addListener((message) => {
   const { tabId, hostname, protocol, pageTitle, data, aiVerdict } = message;
   if (typeof tabId !== "number" || tabId < 0 || !hostname) return;
 
-  void isRiskBadgeEnabled().then((enabled) => {
-    if (!enabled) return;
+  void getOptions().then((opts) => {
+    if (opts.enable_risk_badge === false) return;
     chrome.tabs.get(tabId, (tab) => {
       if (chrome.runtime.lastError || !tab) return;
       if (parseHttpHostname(tab.url) !== hostname) return;
       if (data?.security?.threatIntel?.checked) {
         threatCache.set(hostname, { threatIntel: data.security.threatIntel, savedAt: Date.now() });
+      }
+      if (data && !data.msg) {
+        sessionPrefetched.set(hostname, { data, savedAt: Date.now() });
       }
       const presentation = computeToolbarRiskPresentation({
         hostname,

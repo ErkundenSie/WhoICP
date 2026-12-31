@@ -17,6 +17,7 @@ const showSecurityToggle = document.getElementById("show-security");
 const showWhoisToggle = document.getElementById("show-whois");
 const showDnsToggle = document.getElementById("show-dns");
 const enableRiskBadgeToggle = document.getElementById("enable-risk-badge");
+const autoPrefetchToggle = document.getElementById("auto-prefetch-domain");
 const cacheTtlInput = document.getElementById("cache-ttl");
 const clearCacheBtn = document.getElementById("clear-cache-btn");
 const cacheStatusEl = document.getElementById("cache-status");
@@ -245,6 +246,7 @@ form.addEventListener("submit", async (e) => {
     show_whois: showWhoisToggle.checked,
     show_dns: showDnsToggle.checked,
     enable_risk_badge: enableRiskBadgeToggle.checked,
+    auto_prefetch_domain: autoPrefetchToggle.checked,
     cache_ttl_minutes: ttl,
     ai_enabled: aiEnabled,
     ai_base_url: aiBaseUrl || DEFAULT_AI_OPTIONS.ai_base_url,
@@ -301,6 +303,7 @@ async function loadInitialOptions() {
   showWhoisToggle.checked = opts.show_whois !== false;
   showDnsToggle.checked = opts.show_dns !== false;
   enableRiskBadgeToggle.checked = opts.enable_risk_badge !== false;
+  autoPrefetchToggle.checked = Boolean(opts.auto_prefetch_domain);
   cacheTtlInput.value = String(opts.cache_ttl_minutes ?? 30);
 
   aiEnabledToggle.checked = Boolean(opts.ai_enabled);

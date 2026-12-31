@@ -10,7 +10,7 @@ import {
   normalizeDomainInput,
   parseHttpHostname
 } from "../lib/domain.js";
-import { ERROR_MSG, queryCustomApi, queryDomain } from "../lib/query.js";
+import { DEFAULT_OPTIONS, ERROR_MSG, queryCustomApi, queryDomain } from "../lib/query.js";
 import {
   checkCloudflareSecurityBlock,
   computeToolbarRiskPresentation,
@@ -315,6 +315,8 @@ await test("query: skips ICP fetch for non-ICP TLD, parses overseas RDAP + DNSSE
 });
 
 await test("query: reports missing optional permission and all-modules-disabled cleanly", async () => {
+  assert.equal(DEFAULT_OPTIONS.auto_prefetch_domain, false);
+  assert.equal(DEFAULT_OPTIONS.enable_risk_badge, true);
   const noMod = await queryDomain("baidu.com", { show_icp: false, show_security: false, show_whois: false, show_dns: false });
   assert.equal(noMod.msg, ERROR_MSG.noModules);
 
