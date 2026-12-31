@@ -139,7 +139,14 @@ function renderLoading(domain) {
   contentEl.append(box);
 }
 
+function resetSourceBadge(label) {
+  sourceBadge.textContent = label || (currentOptions.query_mode === "custom" ? "自定义 API" : "直连");
+  sourceBadge.title = currentOptions.query_mode === "custom" ? "自定义后端 API 查询" : "内置免 Token 直连查询";
+  sourceBadge.classList.remove("clickable");
+}
+
 function renderError(message, showRetry = true) {
+  resetSourceBadge();
   contentEl.replaceChildren();
   const card = el("div", "state-card");
   card.append(el("strong", "", "查询未完成"), el("p", "", message));
@@ -286,6 +293,7 @@ async function runQuery(hostname, forceRefresh = false) {
   currentDomain = hostname;
   domainInput.value = hostname;
   refreshBtn.disabled = true;
+  resetSourceBadge("查询中...");
   renderLoading(hostname);
 
   try {
