@@ -353,6 +353,7 @@ body {
 .value-chip {
   display: inline-block;
   padding: 1px 6px;
+  border: none;
   border-radius: 5px;
   background: var(--iq-surface-muted);
   color: var(--iq-text);
@@ -360,6 +361,33 @@ body {
   line-height: 1.45;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   word-break: break-all;
+}
+
+.value-chip.copyable {
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.value-chip.copyable:hover {
+  background: var(--iq-accent-soft);
+  color: var(--iq-accent-strong);
+}
+
+.copyable-text {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.copyable-text:hover {
+  color: var(--iq-accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .empty-copy {
@@ -460,4 +488,36 @@ body {
 
 .source-badge.clickable:hover {
   background: #d3eee9;
+}
+
+.copy-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 8px);
+  max-width: 340px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(19, 34, 32, 0.92);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.copy-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line::after,
+  .skeleton-card::after {
+    animation: none;
+  }
 }

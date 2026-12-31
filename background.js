@@ -11,14 +11,31 @@ const COLOR_ICONS = {
 
 const GREY_ICON = "icons/icon_grey.png";
 
+function syncActiveTabIcon() {
+  try {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (chrome.runtime.lastError || !tabs?.[0]) return;
+      updateActionIconByTabUrl(tabs[0].id, tabs[0].url);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === chrome.runtime.OnInstalledReason.INSTALL) {
     chrome.storage.sync.get("options", (res) => {
+      if (chrome.runtime.lastError) return;
       if (!res?.options) {
         chrome.storage.sync.set({ options: DEFAULT_OPTIONS });
       }
     });
   }
+  syncActiveTabIcon();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  syncActiveTabIcon();
 });
 
 function updateActionIconByTabUrl(tabId, rawUrl) {

@@ -10,6 +10,34 @@ const sourceBadge = document.getElementById("source-badge");
 
 let currentOptions = { ...DEFAULT_OPTIONS };
 let currentDomain = "";
+let activeQuerySeq = 0;
+let activeAbortController = null;
+let toastTimer;
+
+function showCopyToast(message) {
+  let toast = document.getElementById("copy-toast");
+  if (!toast) {
+    toast = el("div", "copy-toast");
+    toast.id = "copy-toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    document.body.append(toast);
+  }
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 1400);
+}
+
+async function copyValue(text) {
+  if (!text || text === "-") return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showCopyToast(`已复制：${text}`);
+  } catch {
+    showCopyToast("复制失败，请手动选择");
+  }
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -89,7 +117,12 @@ function createChipList(items, formatter = (v) => v) {
     return box;
   }
   for (const item of items) {
-    box.append(el("span", "value-chip", formatter(item)));
+    const formatted = formatter(item);
+    const chip = el("button", "value-chip copyable", formatted);
+    chip.type = "button";
+    chip.title = "点击复制";
+    chip.addEventListener("click", () => copyValue(formatted));
+    box.append(chip);
   }
   return box;
 }
@@ -162,7 +195,18 @@ function renderResult(data) {
         sponsorVal.textContent = sponsorName;
       }
       list.append(createRow("主办方", sponsorVal));
-      list.append(createRow("备案号", data.icp.website.license || data.icp.subject.license || "-"));
+      const license = data.icp.website.license || data.icp.subject.license || "-";
+      if (license !== "-") {
+        const licBtn = el("button", "copyable-text", license);
+        licBtn.type = "button";
+        licBtn.title = "点击复制备案号";
+        licBtn.addEventListener("click", () => copyValue(license));
+        const licWrap = el("div", "value");
+        licWrap.append(licBtn);
+        list.append(createRow("备案号", licWrap));
+      } else {
+        list.append(createRow("备案号", "-"));
+      }
       if (data.icp.website.domain) {
         list.append(createRow("备案域名", data.icp.website.domain));
       }
@@ -201,8 +245,12 @@ function renderResult(data) {
     const sec = createSection("DNS 解析", "记录与归属地");
     const list = el("div", "row-list");
     list.append(createRow("A 记录", createChipList(data.dns.A)));
-    list.append(createRow("AAAA", createChipList(data.dns.AAAA)));
-    list.append(createRow("CNAME", createChipList(data.dns.CNAME)));
+    if (Array.isArray(data.dns.AAAA) && data.dns.AAAA.length > 0) {
+      list.append(createRow("AAAA", createChipList(data.dns.AAAA)));
+    }
+    if (Array.isArray(data.dns.CNAME) && data.dns.CNAME.length > 0) {
+      list.append(createRow("CNAME", createChipList(data.dns.CNAME)));
+    }
     list.append(createRow("NS 记录", createChipList(data.dns.NS)));
     if (data.dns.GEO) {
       list.append(createRow("地理位置", data.dns.GEO.area || "-"));
@@ -228,6 +276,13 @@ function renderResult(data) {
 }
 
 async function runQuery(hostname, forceRefresh = false) {
+  const seq = ++activeQuerySeq;
+  if (activeAbortController) {
+    activeAbortController.abort();
+  }
+  const controller = new AbortController();
+  activeAbortController = controller;
+
   currentDomain = hostname;
   domainInput.value = hostname;
   refreshBtn.disabled = true;
@@ -236,19 +291,29 @@ async function runQuery(hostname, forceRefresh = false) {
   try {
     const data = await queryDomain(hostname, currentOptions, {
       forceRefresh,
-      storage: chrome.storage?.local
+      storage: chrome.storage?.local,
+      signal: controller.signal
     });
+    if (seq !== activeQuerySeq) return;
     renderResult(data);
-  } catch {
+  } catch (err) {
+    if (seq !== activeQuerySeq || controller.signal.aborted) return;
     renderError(ERROR_MSG.server);
   } finally {
-    refreshBtn.disabled = false;
+    if (seq === activeQuerySeq) {
+      activeAbortController = null;
+      refreshBtn.disabled = false;
+    }
   }
 }
 
 async function loadOptions() {
   return new Promise((resolve) => {
     chrome.storage.sync.get("options", (res) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ...DEFAULT_OPTIONS });
+        return;
+      }
       resolve({ ...DEFAULT_OPTIONS, ...(res?.options || {}) });
     });
   });
@@ -257,6 +322,10 @@ async function loadOptions() {
 async function getActiveTabUrl() {
   return new Promise((resolve) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (chrome.runtime.lastError) {
+        resolve("");
+        return;
+      }
       resolve(tabs?.[0]?.url || "");
     });
   });
