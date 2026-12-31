@@ -13,6 +13,7 @@ const apiUrlInput = document.getElementById("api-url");
 const apiErrorEl = document.getElementById("api-error");
 const fallbackToggle = document.getElementById("fallback-to-direct");
 const showIcpToggle = document.getElementById("show-icp");
+const showSecurityToggle = document.getElementById("show-security");
 const showWhoisToggle = document.getElementById("show-whois");
 const showDnsToggle = document.getElementById("show-dns");
 const cacheTtlInput = document.getElementById("cache-ttl");
@@ -219,7 +220,7 @@ form.addEventListener("submit", async (e) => {
     }
   }
 
-  if (!showIcpToggle.checked && !showWhoisToggle.checked && !showDnsToggle.checked) {
+  if (!showIcpToggle.checked && !showSecurityToggle.checked && !showWhoisToggle.checked && !showDnsToggle.checked) {
     saveStatusEl.textContent = "请至少开启一个显示模块";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
@@ -239,6 +240,7 @@ form.addEventListener("submit", async (e) => {
     api_url: apiUrl,
     fallback_to_direct: fallbackToggle.checked,
     show_icp: showIcpToggle.checked,
+    show_security: showSecurityToggle.checked,
     show_whois: showWhoisToggle.checked,
     show_dns: showDnsToggle.checked,
     cache_ttl_minutes: ttl,
@@ -293,6 +295,7 @@ async function loadInitialOptions() {
   apiUrlInput.value = opts.api_url || "";
   fallbackToggle.checked = opts.fallback_to_direct !== false;
   showIcpToggle.checked = opts.show_icp !== false;
+  showSecurityToggle.checked = opts.show_security !== false;
   showWhoisToggle.checked = opts.show_whois !== false;
   showDnsToggle.checked = opts.show_dns !== false;
   cacheTtlInput.value = String(opts.cache_ttl_minutes ?? 30);

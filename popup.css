@@ -611,6 +611,93 @@ body {
   margin: 0;
 }
 
+/* Global Security & Trust Signals Card */
+.result-section.sec-danger {
+  border-color: var(--iq-err-border);
+}
+
+.result-section.sec-danger .section-heading {
+  background: var(--iq-err-bg);
+}
+
+.result-section.sec-danger .section-heading h2 {
+  color: var(--iq-err-text);
+}
+
+.sec-body {
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sec-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  background: var(--iq-surface-muted);
+  color: var(--iq-text);
+}
+
+.sec-badge.ok {
+  background: var(--iq-accent-soft);
+  color: var(--iq-accent-strong);
+}
+
+.sec-badge.muted {
+  background: var(--iq-surface-subtle);
+  color: var(--iq-text-soft);
+  border: 1px solid var(--iq-border-soft);
+}
+
+.sec-badge.warn {
+  background: var(--iq-warn-bg);
+  color: var(--iq-warn-text);
+  border: 1px solid var(--iq-warn-border);
+}
+
+.sec-badge.danger {
+  background: var(--iq-err-bg);
+  color: var(--iq-err-text);
+  border: 1px solid var(--iq-err-border);
+}
+
+.sec-risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sec-risk-item {
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.sec-risk-item.high {
+  background: var(--iq-err-bg);
+  border-left: 3px solid var(--iq-err-text);
+  color: var(--iq-err-text);
+  font-weight: 600;
+}
+
+.sec-risk-item.medium {
+  background: var(--iq-warn-bg);
+  border-left: 3px solid #d97706;
+  color: var(--iq-warn-text);
+}
+
 .ai-head {
   display: flex;
   align-items: center;

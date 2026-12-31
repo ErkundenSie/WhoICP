@@ -242,13 +242,14 @@ await test("query: skips ICP fetch for non-ICP TLD, parses overseas RDAP + DNSSE
   };
   try {
     const partials = [];
-    const res = await queryDomain("www.bbc.co.uk", { show_icp: true, show_whois: true, show_dns: true }, {
+    const res = await queryDomain("www.bbc.co.uk", { show_icp: true, show_security: true, show_whois: true, show_dns: true }, {
       onPartial: (p) => partials.push(p)
     });
     assert.equal(called.some((u) => u.includes("/network/icp")), false);
     assert.equal(res.icp._unsupportedTld, true);
     assert.equal(res.whois.DNSSEC, true);
     assert.equal(res.whois.Registrar, "CSC Corporate Domains");
+    assert.ok(res.security && res.security.dnsSecurity);
     assert.ok(partials.length >= 1);
   } finally {
     globalThis.fetch = origFetch;
@@ -256,7 +257,7 @@ await test("query: skips ICP fetch for non-ICP TLD, parses overseas RDAP + DNSSE
 });
 
 await test("query: reports missing optional permission and all-modules-disabled cleanly", async () => {
-  const noMod = await queryDomain("baidu.com", { show_icp: false, show_whois: false, show_dns: false });
+  const noMod = await queryDomain("baidu.com", { show_icp: false, show_security: false, show_whois: false, show_dns: false });
   assert.equal(noMod.msg, ERROR_MSG.noModules);
 
   globalThis.chrome = { permissions: { contains: async () => false } };

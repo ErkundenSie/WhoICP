@@ -73,19 +73,28 @@
 
           <label class="switch-row">
             <span>
-              <strong>显示 WHOIS 信息</strong>
-              <small>查询域名注册商、状态、注册及到期时间</small>
+              <strong>显示安全与可信特征</strong>
+              <small>展示 Cloudflare 实时恶意库、DMARC/SPF/DNSSEC 基线与仿冒预警</small>
             </span>
-            <input id="show-whois" type="checkbox" checked />
+            <input id="show-security" type="checkbox" checked />
             <span class="toggle-track"></span>
           </label>
 
           <label class="switch-row">
             <span>
-              <strong>显示 DNS 解析</strong>
-              <small>查询 A / AAAA / CNAME / NS 记录及服务器归属地</small>
+              <strong>显示 DNS 与节点</strong>
+              <small>查询 A / AAAA / CNAME / NS 记录及服务器地理位置与运营商</small>
             </span>
             <input id="show-dns" type="checkbox" checked />
+            <span class="toggle-track"></span>
+          </label>
+
+          <label class="switch-row">
+            <span>
+              <strong>显示 WHOIS 信息</strong>
+              <small>查询域名注册年限、到期时间、注册商与锁定状态</small>
+            </span>
+            <input id="show-whois" type="checkbox" checked />
             <span class="toggle-track"></span>
           </label>
         </div>

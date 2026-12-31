@@ -1,6 +1,7 @@
-import { normalizeDomainInput, parseHttpHostname } from "./lib/domain.js";
+import { getRegistrableDomain, normalizeDomainInput, parseHttpHostname } from "./lib/domain.js";
 import { DEFAULT_OPTIONS, ERROR_MSG, queryDomain } from "./lib/query.js";
 import { DEFAULT_AI_OPTIONS, analyzeWebsiteTrust, getCachedAiTrust } from "./lib/ai.js";
+import { evaluateDeterministicSignals } from "./lib/trust-signals.js";
 
 const contentEl = document.getElementById("content");
 const domainInput = document.getElementById("domain-input");
@@ -381,6 +382,195 @@ function createPendingSection(title, subtitle) {
   return sec;
 }
 
+function formatDomainAge(createdRaw) {
+  if (!createdRaw) return "";
+  const ms = new Date(createdRaw).getTime();
+  if (Number.isNaN(ms)) return "";
+  const days = Math.max(0, Math.floor((Date.now() - ms) / (1000 * 60 * 60 * 24)));
+  if (days >= 365) {
+    const years = Math.floor(days / 365);
+    return `约 ${years} 年`;
+  }
+  if (days >= 30) {
+    return `约 ${Math.floor(days / 30)} 个月`;
+  }
+  return `${days} 天`;
+}
+
+function buildIcpSection(icp) {
+  const sec = createSection("ICP 备案", "主体与许可证");
+  if (icp.subject && icp.website) {
+    const list = el("div", "row-list");
+
+    // 1. Most frequently checked: Sponsor (主办方)
+    const sponsorVal = el("div", "value");
+    const sponsorName = icp.subject.name || "-";
+    if (icp.subject.nature === "企业" && sponsorName !== "-") {
+      const link = el("a", "iq-link", sponsorName);
+      link.href = `https://www.tianyancha.com/search?key=${encodeURIComponent(sponsorName)}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      sponsorVal.append(link);
+    } else {
+      sponsorVal.textContent = sponsorName;
+    }
+    list.append(createRow("主办方", sponsorVal));
+
+    // 2. License number (click to copy)
+    const license = icp.website.license || icp.subject.license || "-";
+    if (license !== "-") {
+      const licBtn = el("button", "copyable-text", license);
+      licBtn.type = "button";
+      licBtn.title = "点击复制备案号";
+      licBtn.addEventListener("click", () => copyValue(license));
+      const licWrap = el("div", "value");
+      licWrap.append(licBtn);
+      list.append(createRow("备案号", licWrap));
+    } else {
+      list.append(createRow("备案号", "-"));
+    }
+
+    // 3. Nature / Domain / Audit Date
+    list.append(createRow("备案类型", icp.subject.nature || "-"));
+    if (icp.website.domain) {
+      list.append(createRow("备案域名", icp.website.domain));
+    }
+    if (icp.subject.updateTime) {
+      list.append(createRow("审核日期", formatDate(icp.subject.updateTime)));
+    }
+    sec.append(list);
+  } else {
+    sec.append(el("p", "empty-copy", icp.msg || "未查询到 ICP 备案信息"));
+  }
+  return sec;
+}
+
+function buildSecuritySection(hostname, data) {
+  const isSameTab = activeTabInfo.hostname === hostname;
+  const signals = evaluateDeterministicSignals({
+    hostname,
+    rootDomain: getRegistrableDomain(hostname),
+    protocol: isSameTab ? activeTabInfo.protocol : "",
+    pageTitle: isSameTab ? activeTabInfo.title : "",
+    data,
+    liveSecurity: data.security || null
+  });
+
+  const hasHighRisk = signals.riskFlags.some((f) => f.severity === "high");
+  const hasAnyRisk = signals.riskFlags.length > 0;
+  const sec = createSection(
+    "安全与可信",
+    hasHighRisk ? "发现高危风险" : hasAnyRisk ? "需留意提示" : "基线正常"
+  );
+  if (hasHighRisk) sec.classList.add("sec-danger");
+
+  const body = el("div", "sec-body");
+  const tagBox = el("div", "sec-tag-list");
+
+  const addBadge = (label, tone = "neutral", title = "") => {
+    const b = el("span", `sec-badge ${tone}`, label);
+    if (title) b.title = title;
+    tagBox.append(b);
+  };
+
+  // 1. Threat Intel (Cloudflare Security)
+  if (signals.threatIntel.checked) {
+    if (signals.threatIntel.cloudflareBlocked) {
+      addBadge("命中恶意黑名单", "danger", "Cloudflare 全球实时安全库已拦截该域名");
+    } else {
+      addBadge("恶意库未命中", "ok", "已通过 Cloudflare 全球实时恶意/钓鱼库检查");
+    }
+  }
+
+  // 2. Protocol (if active tab)
+  if (isSameTab && activeTabInfo.protocol) {
+    if (activeTabInfo.protocol === "https") {
+      addBadge("HTTPS 加密", "ok");
+    } else {
+      addBadge("明文 HTTP", "warn", "未使用 HTTPS 加密");
+    }
+  }
+
+  // 3. Official brand / Enterprise registrar
+  if (signals.knownOfficialBrand) {
+    addBadge(`官方根域 · ${signals.knownOfficialBrand}`, "ok");
+  }
+  if (signals.enterpriseRegistrar) {
+    addBadge(`企业级保护 · ${signals.enterpriseRegistrar}`, "ok", "托管于企业级防劫持域名注册商");
+  }
+
+  // 4. DNS & RDAP Security Baseline
+  const ds = signals.dnsSecurity;
+  if (ds.hasDmarc) {
+    addBadge(`DMARC (${ds.dmarcPolicy || "on"})`, "ok", "已部署邮件防伪策略");
+  } else if (data.security) {
+    addBadge("无 DMARC", "muted", "未检测到 DMARC 邮件防伪记录");
+  }
+  if (ds.hasSpf) addBadge("SPF", "ok", "已配置 SPF 发信校验");
+  if (ds.hasCaa) addBadge("CAA", "ok", "已限制 SSL 证书签发机构");
+  if (ds.dnssec) addBadge("DNSSEC", "ok", "已启用域名 DNSSEC 防篡改签名");
+
+  body.append(tagBox);
+
+  // 5. Highlighted deterministic anti-phishing alerts (visible even without AI!)
+  if (signals.riskFlags.length > 0) {
+    const alertList = el("div", "sec-risk-list");
+    for (const flag of signals.riskFlags) {
+      alertList.append(el("div", `sec-risk-item ${flag.severity}`, flag.message));
+    }
+    body.append(alertList);
+  }
+
+  sec.append(body);
+  return sec;
+}
+
+function buildDnsSection(dns) {
+  const sec = createSection("DNS 与节点", "IP 解析与服务器归属");
+  const list = el("div", "row-list");
+  // Sorted by usage frequency: A IP -> Geo -> ISP -> CNAME -> AAAA -> NS
+  list.append(createRow("A 记录", createChipList(dns.A)));
+  if (dns.GEO) {
+    list.append(createRow("地理位置", dns.GEO.area || "-"));
+    list.append(createRow("运营商", dns.GEO.isp || "-"));
+  }
+  if (Array.isArray(dns.CNAME) && dns.CNAME.length > 0) {
+    list.append(createRow("CNAME", createChipList(dns.CNAME)));
+  }
+  if (Array.isArray(dns.AAAA) && dns.AAAA.length > 0) {
+    list.append(createRow("AAAA", createChipList(dns.AAAA)));
+  }
+  list.append(createRow("NS 记录", createChipList(dns.NS)));
+  sec.append(list);
+  return sec;
+}
+
+function buildWhoisSection(whois) {
+  const sec = createSection("WHOIS", "注册年限与归属信息");
+  const list = el("div", "row-list");
+  // Sorted by usage frequency: Created (+Age) -> Expiry -> Registrar -> Org/Country -> Status -> Updated -> NS
+  const createdStr = formatDateTime(whois["Created Date"]);
+  const ageLabel = formatDomainAge(whois["Created Date"]);
+  list.append(createRow("注册日期", ageLabel && createdStr !== "-" ? `${createdStr}（${ageLabel}）` : createdStr));
+  list.append(createRow("截止日期", formatDateTime(whois["Expiry Date"])));
+  list.append(createRow("注册商", whois.Registrar || "-"));
+  if (whois["Registrant Organization"]) {
+    list.append(createRow("所属机构", whois["Registrant Organization"]));
+  }
+  if (whois["Registrant Country"]) {
+    list.append(createRow("注册属地", whois["Registrant Country"]));
+  }
+  list.append(createRow("域名状态", createChipList(whois["Domain Status"], formatDomainStatus)));
+  if (whois["Updated Date"]) {
+    list.append(createRow("更新日期", formatDateTime(whois["Updated Date"])));
+  }
+  if (Array.isArray(whois["Name Server"]) && whois["Name Server"].length > 0) {
+    list.append(createRow("DNS 服务器", createChipList(whois["Name Server"])));
+  }
+  sec.append(list);
+  return sec;
+}
+
 function renderResult(data, hostname, { isPartial = false, querySeq = activeQuerySeq } = {}) {
   contentEl.replaceChildren();
 
@@ -388,7 +578,7 @@ function renderResult(data, hostname, { isPartial = false, querySeq = activeQuer
     contentEl.append(el("div", "banner banner-warn", data.warn));
   }
 
-  if (!isPartial && data.msg && !data.icp && !data.whois && !data.dns) {
+  if (!isPartial && data.msg && !data.icp && !data.whois && !data.dns && !data.security) {
     renderError(data.msg);
     return;
   }
@@ -399,7 +589,7 @@ function renderResult(data, hostname, { isPartial = false, querySeq = activeQuer
 
   const pending = data._pending || {};
 
-  // 0. AI Trust & Official-Site Card (top of panel, before ICP)
+  // Priority 1: AI Official-Site & Trust Card (topmost decision)
   const aiCard = el("section", "ai-card");
   renderAiIdle(aiCard, hostname, data, isPartial);
   contentEl.append(aiCard);
@@ -424,100 +614,46 @@ function renderResult(data, hostname, { isPartial = false, querySeq = activeQuer
     });
   }
 
-  // 1. ICP section
-  if (currentOptions.show_icp) {
-    if (data.icp) {
-      const sec = createSection("ICP 备案", "主体与许可证");
-      if (data.icp.subject && data.icp.website) {
-        const list = el("div", "row-list");
-        list.append(createRow("备案类型", data.icp.subject.nature || "-"));
+  const hasFiledIcp = Boolean(data.icp?.subject && data.icp?.website);
+  const icpIsPending = Boolean(currentOptions.show_icp && !data.icp && pending.icp);
 
-        const sponsorVal = el("div", "value");
-        const sponsorName = data.icp.subject.name || "-";
-        if (data.icp.subject.nature === "企业" && sponsorName !== "-") {
-          const link = el("a", "iq-link", sponsorName);
-          link.href = `https://www.tianyancha.com/search?key=${encodeURIComponent(sponsorName)}`;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          sponsorVal.append(link);
-        } else {
-          sponsorVal.textContent = sponsorName;
-        }
-        list.append(createRow("主办方", sponsorVal));
-        const license = data.icp.website.license || data.icp.subject.license || "-";
-        if (license !== "-") {
-          const licBtn = el("button", "copyable-text", license);
-          licBtn.type = "button";
-          licBtn.title = "点击复制备案号";
-          licBtn.addEventListener("click", () => copyValue(license));
-          const licWrap = el("div", "value");
-          licWrap.append(licBtn);
-          list.append(createRow("备案号", licWrap));
-        } else {
-          list.append(createRow("备案号", "-"));
-        }
-        if (data.icp.website.domain) {
-          list.append(createRow("备案域名", data.icp.website.domain));
-        }
-        if (data.icp.subject.updateTime) {
-          list.append(createRow("审核日期", formatDate(data.icp.subject.updateTime)));
-        }
-        sec.append(list);
-      } else {
-        sec.append(el("p", "empty-copy", data.icp.msg || "未查询到 ICP 备案信息"));
-      }
-      contentEl.append(sec);
-    } else if (pending.icp) {
-      contentEl.append(createPendingSection("ICP 备案", "查询中..."));
+  // Priority 2 (Domestic / Filed): ICP Filing directly under AI
+  if (currentOptions.show_icp && (hasFiledIcp || icpIsPending)) {
+    contentEl.append(
+      hasFiledIcp ? buildIcpSection(data.icp) : createPendingSection("ICP 备案", "查询中...")
+    );
+  }
+
+  // Priority 3: Global Security & Anti-Phishing Signals
+  if (currentOptions.show_security !== false) {
+    if (data.security || !pending.security) {
+      contentEl.append(buildSecuritySection(hostname, data));
+    } else {
+      contentEl.append(createPendingSection("安全与可信", "检测中..."));
     }
   }
 
-  // 2. WHOIS section
+  // Priority 4: DNS & Server Geo (most frequently checked technical info)
+  if (currentOptions.show_dns) {
+    if (data.dns) {
+      contentEl.append(buildDnsSection(data.dns));
+    } else if (pending.dns) {
+      contentEl.append(createPendingSection("DNS 与节点", "查询中..."));
+    }
+  }
+
+  // Priority 5: WHOIS Registration & Domain Age
   if (currentOptions.show_whois) {
     if (data.whois) {
-      const sec = createSection("WHOIS", "注册商与域名状态");
-      const list = el("div", "row-list");
-      list.append(createRow("域名状态", createChipList(data.whois["Domain Status"], formatDomainStatus)));
-      list.append(createRow("DNS 服务器", createChipList(data.whois["Name Server"])));
-      list.append(createRow("注册日期", formatDateTime(data.whois["Created Date"])));
-      list.append(createRow("更新日期", formatDateTime(data.whois["Updated Date"])));
-      list.append(createRow("截止日期", formatDateTime(data.whois["Expiry Date"])));
-      list.append(createRow("注册商", data.whois.Registrar || "-"));
-      if (data.whois["Registrant Organization"]) {
-        list.append(createRow("所属机构", data.whois["Registrant Organization"]));
-      }
-      if (data.whois["Registrant Country"]) {
-        list.append(createRow("注册属地", data.whois["Registrant Country"]));
-      }
-      sec.append(list);
-      contentEl.append(sec);
+      contentEl.append(buildWhoisSection(data.whois));
     } else if (pending.whois) {
       contentEl.append(createPendingSection("WHOIS", "查询中..."));
     }
   }
 
-  // 3. DNS section
-  if (currentOptions.show_dns) {
-    if (data.dns) {
-      const sec = createSection("DNS 解析", "记录与归属地");
-      const list = el("div", "row-list");
-      list.append(createRow("A 记录", createChipList(data.dns.A)));
-      if (Array.isArray(data.dns.AAAA) && data.dns.AAAA.length > 0) {
-        list.append(createRow("AAAA", createChipList(data.dns.AAAA)));
-      }
-      if (Array.isArray(data.dns.CNAME) && data.dns.CNAME.length > 0) {
-        list.append(createRow("CNAME", createChipList(data.dns.CNAME)));
-      }
-      list.append(createRow("NS 记录", createChipList(data.dns.NS)));
-      if (data.dns.GEO) {
-        list.append(createRow("地理位置", data.dns.GEO.area || "-"));
-        list.append(createRow("运营商", data.dns.GEO.isp || "-"));
-      }
-      sec.append(list);
-      contentEl.append(sec);
-    } else if (pending.dns) {
-      contentEl.append(createPendingSection("DNS 解析", "查询中..."));
-    }
+  // Priority 6 (Overseas / Unfiled): place unfiled ICP notice at the bottom so overseas sites show useful data first
+  if (currentOptions.show_icp && data.icp && !hasFiledIcp) {
+    contentEl.append(buildIcpSection(data.icp));
   }
 
   if (isPartial) {
