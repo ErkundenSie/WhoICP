@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "WhoICP",
-  "version": "1.0.8",
-  "description": "Instant ICP filing, WHOIS (RDAP), DNS & IP geolocation lookup — built-in zero-token direct query.",
+  "version": "1.1.0",
+  "description": "Instant ICP filing, WHOIS (RDAP), DNS, IP geolocation & optional AI official-site authenticity check.",
   "homepage_url": "https://github.com/ErkundenSie/WhoICP",
   "icons": {
     "16": "icons/icon16.png",

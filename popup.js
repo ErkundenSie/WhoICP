@@ -1,5 +1,6 @@
 import { normalizeDomainInput, parseHttpHostname } from "./lib/domain.js";
 import { DEFAULT_OPTIONS, ERROR_MSG, queryDomain } from "./lib/query.js";
+import { DEFAULT_AI_OPTIONS, analyzeWebsiteTrust } from "./lib/ai.js";
 
 const contentEl = document.getElementById("content");
 const domainInput = document.getElementById("domain-input");
@@ -8,11 +9,36 @@ const refreshBtn = document.getElementById("refresh-btn");
 const optionsBtn = document.getElementById("options-btn");
 const sourceBadge = document.getElementById("source-badge");
 
-let currentOptions = { ...DEFAULT_OPTIONS };
+let currentOptions = { ...DEFAULT_OPTIONS, ...DEFAULT_AI_OPTIONS };
+let currentAiApiKey = "";
 let currentDomain = "";
+let activeTabInfo = { hostname: "", protocol: "", title: "" };
 let activeQuerySeq = 0;
 let activeAbortController = null;
+let activeAiSeq = 0;
+let activeAiController = null;
 let toastTimer;
+
+const VERDICT_LABELS = {
+  official: "高度可信",
+  trusted: "正规站点",
+  caution: "需谨慎核验",
+  suspicious: "高风险 · 疑似仿冒"
+};
+
+const OFFICIAL_LABELS = {
+  yes: "官方站点",
+  likely: "大概率官网",
+  uncertain: "无法确认官网",
+  no: "非官网/仿冒"
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
 
 function showCopyToast(message) {
   let toast = document.getElementById("copy-toast");
@@ -37,13 +63,6 @@ async function copyValue(text) {
   } catch {
     showCopyToast("复制失败，请手动选择");
   }
-}
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
 }
 
 function formatDate(rawDate) {
@@ -167,7 +186,154 @@ function renderError(message, showRetry = true) {
   contentEl.append(card);
 }
 
-function renderResult(data) {
+function renderAiIdle(aiCard, hostname, data) {
+  aiCard.className = "ai-card";
+  aiCard.replaceChildren();
+
+  const bar = el("div", "ai-bar");
+  const textBox = el("div", "ai-bar-text");
+  textBox.append(el("p", "ai-bar-title", "AI 官网与可信度鉴别"));
+
+  if (!currentOptions.ai_enabled) {
+    textBox.append(el("p", "ai-bar-sub", "配置 OpenAI / DeepSeek 等接口后可研判真伪"));
+    const cfgBtn = el("button", "ai-trigger-btn subtle", "前往配置");
+    cfgBtn.type = "button";
+    cfgBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
+    bar.append(textBox, cfgBtn);
+  } else {
+    textBox.append(el("p", "ai-bar-sub", "综合域名、备案、WHOIS 与节点特征判断是否为官网"));
+    const runBtn = el("button", "ai-trigger-btn", "AI 鉴别");
+    runBtn.type = "button";
+    runBtn.addEventListener("click", () => runAiAnalysis(aiCard, hostname, data, false));
+    bar.append(textBox, runBtn);
+  }
+
+  aiCard.append(bar);
+}
+
+function renderAiLoading(aiCard) {
+  aiCard.className = "ai-card";
+  aiCard.replaceChildren();
+  const box = el("div", "ai-loading");
+  box.append(
+    el("p", "ai-loading-text", "AI 正在综合分析域名、备案与注册特征..."),
+    el("div", "skeleton-line wide"),
+    el("div", "skeleton-line")
+  );
+  aiCard.append(box);
+}
+
+function renderAiError(aiCard, message, hostname, data) {
+  aiCard.className = "ai-card verdict-suspicious";
+  aiCard.replaceChildren();
+  const box = el("div", "ai-error-box");
+  box.append(el("span", "", message));
+  const acts = el("div", "ai-head-right");
+  const retryBtn = el("button", "ai-mini-btn", "重试");
+  retryBtn.type = "button";
+  retryBtn.addEventListener("click", () => runAiAnalysis(aiCard, hostname, data, true));
+  const optBtn = el("button", "ai-mini-btn", "设置");
+  optBtn.type = "button";
+  optBtn.addEventListener("click", () => chrome.runtime.openOptionsPage());
+  acts.append(retryBtn, optBtn);
+  box.append(acts);
+  aiCard.append(box);
+}
+
+function renderAiVerdict(aiCard, result, hostname, data) {
+  aiCard.className = `ai-card verdict-${result.verdict || "caution"}`;
+  aiCard.replaceChildren();
+
+  const head = el("div", "ai-head");
+  const badges = el("div", "ai-badges");
+  const verdictPill = el("span", "ai-verdict-pill");
+  verdictPill.append(
+    el("span", "ai-dot"),
+    document.createTextNode(VERDICT_LABELS[result.verdict] || "需谨慎核验")
+  );
+  badges.append(
+    verdictPill,
+    el("span", "ai-official-tag", OFFICIAL_LABELS[result.isOfficial] || "待核验")
+  );
+
+  const right = el("div", "ai-head-right");
+  right.append(el("span", "ai-score", `${result.score} 分`));
+  const reBtn = el("button", "ai-mini-btn", "重测");
+  reBtn.type = "button";
+  reBtn.title = "忽略缓存重新执行 AI 鉴别";
+  reBtn.addEventListener("click", () => runAiAnalysis(aiCard, hostname, data, true));
+  right.append(reBtn);
+
+  head.append(badges, right);
+  aiCard.append(head);
+
+  const body = el("div", "ai-body");
+  body.append(el("p", "ai-summary", result.summary));
+
+  if (Array.isArray(result.reasons) && result.reasons.length > 0) {
+    const ul = el("ul", "ai-list");
+    for (const reason of result.reasons) {
+      ul.append(el("li", "", reason));
+    }
+    body.append(ul);
+  }
+
+  if (Array.isArray(result.risks) && result.risks.length > 0) {
+    const riskBox = el("div", "ai-risks");
+    riskBox.textContent = `风险提示：${result.risks.join("；")}`;
+    body.append(riskBox);
+  }
+
+  const meta = el("div", "ai-meta");
+  meta.append(
+    el("span", "", "AI 研判仅供参考，请结合下方原始记录核实"),
+    el("span", "", result._fromCache ? `${result._model || "AI"} · 已缓存` : (result._model || "AI"))
+  );
+  body.append(meta);
+  aiCard.append(body);
+}
+
+async function runAiAnalysis(aiCard, hostname, data, forceRefresh = false) {
+  const aiSeq = ++activeAiSeq;
+  if (activeAiController) {
+    activeAiController.abort();
+  }
+  const controller = new AbortController();
+  activeAiController = controller;
+
+  renderAiLoading(aiCard);
+
+  const isSameAsActiveTab = activeTabInfo.hostname === hostname;
+  try {
+    const result = await analyzeWebsiteTrust({
+      hostname,
+      protocol: isSameAsActiveTab ? activeTabInfo.protocol : "",
+      pageTitle: isSameAsActiveTab ? activeTabInfo.title : "",
+      data,
+      aiOptions: currentOptions,
+      apiKey: currentAiApiKey,
+      cacheTtlMinutes: currentOptions.cache_ttl_minutes,
+      forceRefresh,
+      storage: chrome.storage?.local,
+      signal: controller.signal
+    });
+    if (aiSeq !== activeAiSeq) return;
+    if (result.error) {
+      renderAiError(aiCard, result.error, hostname, data);
+      return;
+    }
+    renderAiVerdict(aiCard, result, hostname, data);
+  } catch (err) {
+    if (aiSeq !== activeAiSeq || controller.signal.aborted) return;
+    renderAiError(aiCard, "AI 鉴别中断，请重试", hostname, data);
+  } finally {
+    if (aiSeq === activeAiSeq) {
+      activeAiController = null;
+    }
+  }
+}
+
+function renderResult(data, hostname) {
   contentEl.replaceChildren();
 
   if (data.warn) {
@@ -181,6 +347,14 @@ function renderResult(data) {
 
   if (data.msg) {
     contentEl.append(el("div", "banner banner-warn", data.msg));
+  }
+
+  // 0. AI Trust & Official-Site Card (top of panel, before ICP)
+  const aiCard = el("section", "ai-card");
+  renderAiIdle(aiCard, hostname, data);
+  contentEl.append(aiCard);
+  if (currentOptions.ai_enabled && currentOptions.ai_auto_analyze) {
+    void runAiAnalysis(aiCard, hostname, data, false);
   }
 
   // 1. ICP section
@@ -287,6 +461,12 @@ async function runQuery(hostname, forceRefresh = false) {
   if (activeAbortController) {
     activeAbortController.abort();
   }
+  if (activeAiController) {
+    activeAiController.abort();
+    activeAiController = null;
+  }
+  activeAiSeq++;
+
   const controller = new AbortController();
   activeAbortController = controller;
 
@@ -303,7 +483,7 @@ async function runQuery(hostname, forceRefresh = false) {
       signal: controller.signal
     });
     if (seq !== activeQuerySeq) return;
-    renderResult(data);
+    renderResult(data, hostname);
   } catch (err) {
     if (seq !== activeQuerySeq || controller.signal.aborted) return;
     renderError(ERROR_MSG.server);
@@ -315,26 +495,41 @@ async function runQuery(hostname, forceRefresh = false) {
   }
 }
 
-async function loadOptions() {
-  return new Promise((resolve) => {
-    chrome.storage.sync.get("options", (res) => {
-      if (chrome.runtime.lastError) {
-        resolve({ ...DEFAULT_OPTIONS });
-        return;
-      }
-      resolve({ ...DEFAULT_OPTIONS, ...(res?.options || {}) });
-    });
-  });
+async function loadOptionsAndSecrets() {
+  const [syncOpts, localSecrets] = await Promise.all([
+    new Promise((resolve) => {
+      chrome.storage.sync.get("options", (res) => {
+        if (chrome.runtime.lastError) {
+          resolve({});
+          return;
+        }
+        resolve(res?.options || {});
+      });
+    }),
+    new Promise((resolve) => {
+      chrome.storage.local.get("ai_secrets", (res) => {
+        if (chrome.runtime.lastError) {
+          resolve({});
+          return;
+        }
+        resolve(res?.ai_secrets || {});
+      });
+    })
+  ]);
+  return {
+    options: { ...DEFAULT_OPTIONS, ...DEFAULT_AI_OPTIONS, ...syncOpts },
+    apiKey: localSecrets?.api_key || ""
+  };
 }
 
-async function getActiveTabUrl() {
+async function getActiveTabInfo() {
   return new Promise((resolve) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (chrome.runtime.lastError) {
-        resolve("");
+      if (chrome.runtime.lastError || !tabs?.[0]) {
+        resolve({ url: "", title: "" });
         return;
       }
-      resolve(tabs?.[0]?.url || "");
+      resolve({ url: tabs[0].url || "", title: tabs[0].title || "" });
     });
   });
 }
@@ -369,12 +564,21 @@ optionsBtn?.addEventListener("click", () => {
 });
 
 async function init() {
-  currentOptions = await loadOptions();
-  sourceBadge.textContent = currentOptions.query_mode === "custom" ? "自定义 API" : "直连";
-  sourceBadge.classList.remove("clickable");
+  const loaded = await loadOptionsAndSecrets();
+  currentOptions = loaded.options;
+  currentAiApiKey = loaded.apiKey;
+  resetSourceBadge();
 
-  const activeUrl = await getActiveTabUrl();
-  const hostname = parseHttpHostname(activeUrl);
+  const tab = await getActiveTabInfo();
+  const hostname = parseHttpHostname(tab.url);
+  if (hostname) {
+    activeTabInfo = {
+      hostname,
+      protocol: tab.url.startsWith("https://") ? "https" : "http",
+      title: tab.title || ""
+    };
+  }
+
   if (!hostname) {
     refreshBtn.disabled = true;
     renderError(ERROR_MSG.invalidPage, false);

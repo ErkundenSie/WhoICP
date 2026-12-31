@@ -92,6 +92,81 @@
       </section>
 
       <section class="field-block">
+        <label class="section-label">AI 官网与可信度鉴别（OpenAI 兼容接口）</label>
+        <label class="switch-row compact-top">
+          <span>
+            <strong>启用 AI 鉴别功能</strong>
+            <small>综合域名、页面标题、ICP 备案、WHOIS 年限与 DNS 节点，判断网站是否可信及是否为官网</small>
+          </span>
+          <input id="ai-enabled" type="checkbox" />
+          <span class="toggle-track"></span>
+        </label>
+
+        <div id="ai-config-section" class="ai-config hidden">
+          <div class="preset-row" aria-label="常用接口预设">
+            <span class="preset-label">快捷预设：</span>
+            <button type="button" class="preset-chip" data-preset="deepseek">DeepSeek</button>
+            <button type="button" class="preset-chip" data-preset="openai">OpenAI</button>
+            <button type="button" class="preset-chip" data-preset="qwen">通义千问</button>
+            <button type="button" class="preset-chip" data-preset="siliconflow">硅基流动</button>
+            <button type="button" class="preset-chip" data-preset="moonshot">Kimi</button>
+            <button type="button" class="preset-chip" data-preset="ollama">Ollama 本地</button>
+          </div>
+
+          <div class="ai-grid">
+            <div class="sub-field">
+              <label for="ai-base-url" class="sub-label">API Base URL</label>
+              <input
+                id="ai-base-url"
+                type="url"
+                class="text-input mono"
+                placeholder="https://api.deepseek.com/v1"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="sub-field">
+              <label for="ai-model" class="sub-label">模型名称（Model）</label>
+              <input
+                id="ai-model"
+                type="text"
+                class="text-input mono"
+                placeholder="deepseek-chat"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+
+          <div class="sub-field">
+            <label for="ai-api-key" class="sub-label">API Key（仅保存在本机，不会云同步；Ollama 本地可留空）</label>
+            <div class="key-row">
+              <input
+                id="ai-api-key"
+                type="password"
+                class="text-input mono"
+                placeholder="sk-..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="toggle-key-btn" type="button" class="secondary-btn">显示</button>
+              <button id="test-ai-btn" type="button" class="secondary-btn">测试连接</button>
+            </div>
+            <p id="ai-status" class="helper-copy hidden"></p>
+          </div>
+
+          <label class="switch-row compact">
+            <span>
+              <strong>打开弹窗时自动执行 AI 鉴别</strong>
+              <small>默认关闭（推荐手动点击触发以节省 Token）；开启后同一域名在缓存期内不会重复请求</small>
+            </span>
+            <input id="ai-auto-analyze" type="checkbox" />
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="field-block">
         <label for="cache-ttl" class="section-label">本地缓存时长（分钟）</label>
         <div class="cache-row">
           <input id="cache-ttl" type="number" min="0" max="1440" step="5" class="text-input narrow" value="30" />
