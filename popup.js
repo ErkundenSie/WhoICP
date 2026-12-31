@@ -13,7 +13,7 @@ const sourceBadge = document.getElementById("source-badge");
 let currentOptions = { ...DEFAULT_OPTIONS, ...DEFAULT_AI_OPTIONS };
 let currentAiApiKey = "";
 let currentDomain = "";
-let activeTabInfo = { hostname: "", protocol: "", title: "" };
+let activeTabInfo = { id: -1, hostname: "", protocol: "", title: "" };
 let activeQuerySeq = 0;
 let activeAbortController = null;
 let activeAiSeq = 0;
@@ -247,7 +247,28 @@ function renderAiError(aiCard, message, hostname, data) {
   aiCard.append(box);
 }
 
+function syncToolbarBadgeFromPopup(hostname, data, aiVerdict = "") {
+  if (activeTabInfo.id < 0 || activeTabInfo.hostname !== hostname) return;
+  try {
+    chrome.runtime.sendMessage(
+      {
+        type: "WHOICP_UPDATE_TAB_BADGE",
+        tabId: activeTabInfo.id,
+        hostname,
+        protocol: activeTabInfo.protocol,
+        pageTitle: activeTabInfo.title,
+        data,
+        aiVerdict
+      },
+      () => void chrome.runtime.lastError
+    );
+  } catch {
+    // ignore
+  }
+}
+
 function renderAiVerdict(aiCard, result, hostname, data) {
+  syncToolbarBadgeFromPopup(hostname, data, result.verdict || "");
   const verdict = result.verdict || "caution";
   const isPositive = verdict === "official" || verdict === "trusted";
   const autoExpand = verdict === "suspicious";
@@ -656,6 +677,10 @@ function renderResult(data, hostname, { isPartial = false, querySeq = activeQuer
     contentEl.append(buildIcpSection(data.icp));
   }
 
+  if (!isPartial) {
+    syncToolbarBadgeFromPopup(hostname, data);
+  }
+
   if (isPartial) {
     resetSourceBadge("加载中...");
   } else if (data._fromCache) {
@@ -747,10 +772,10 @@ async function getActiveTabInfo() {
   return new Promise((resolve) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (chrome.runtime.lastError || !tabs?.[0]) {
-        resolve({ url: "", title: "" });
+        resolve({ id: -1, url: "", title: "" });
         return;
       }
-      resolve({ url: tabs[0].url || "", title: tabs[0].title || "" });
+      resolve({ id: tabs[0].id ?? -1, url: tabs[0].url || "", title: tabs[0].title || "" });
     });
   });
 }
@@ -793,6 +818,7 @@ async function init() {
   const hostname = parseHttpHostname(tab.url);
   if (hostname) {
     activeTabInfo = {
+      id: tab.id ?? -1,
       hostname,
       protocol: tab.url.startsWith("https://") ? "https" : "http",
       title: tab.title || ""

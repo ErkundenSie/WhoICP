@@ -13,6 +13,7 @@ import {
 import { ERROR_MSG, queryCustomApi, queryDomain } from "../lib/query.js";
 import {
   checkCloudflareSecurityBlock,
+  computeToolbarRiskPresentation,
   detectEnterpriseRegistrar,
   detectIdnHomographSuspect,
   evaluateDeterministicSignals,
@@ -176,6 +177,63 @@ await test("trust-signals: flags very young domains (<30d) & parses DMARC/SPF/En
   assert.equal(hasSpfRecord(['"v=spf1 include:_spf.google.com ~all"']), true);
   assert.equal(detectEnterpriseRegistrar("CSC Corporate Domains, Inc."), "CSC Corporate Domains");
   assert.equal(detectEnterpriseRegistrar("GoDaddy.com, LLC"), null);
+});
+
+await test("trust-signals: computes toolbar risk badge levels (high red, medium amber, safe clean, inactive)", () => {
+  const highPhish = computeToolbarRiskPresentation({
+    hostname: "paypal.com.verify-login.xyz",
+    rootDomain: "verify-login.xyz",
+    protocol: "https"
+  });
+  assert.equal(highPhish.level, "high");
+  assert.equal(highPhish.badgeText, "!");
+  assert.equal(highPhish.badgeBg, "#DC2626");
+  assert.ok(highPhish.title.includes("高危预警"));
+
+  const highCf = computeToolbarRiskPresentation({
+    hostname: "evil-site.example",
+    rootDomain: "evil-site.example",
+    protocol: "https",
+    liveSecurity: { threatIntel: { checked: true, cloudflareBlocked: true } }
+  });
+  assert.equal(highCf.level, "high");
+  assert.equal(highCf.badgeBg, "#DC2626");
+
+  const medHttp = computeToolbarRiskPresentation({
+    hostname: "example.org",
+    rootDomain: "example.org",
+    protocol: "http"
+  });
+  assert.equal(medHttp.level, "medium");
+  assert.equal(medHttp.badgeText, "!");
+  assert.equal(medHttp.badgeBg, "#D97706");
+  assert.ok(medHttp.title.includes("风险提示"));
+
+  const aiSuspicious = computeToolbarRiskPresentation({
+    hostname: "unknown-shop.example",
+    rootDomain: "unknown-shop.example",
+    protocol: "https",
+    aiVerdict: "suspicious"
+  });
+  assert.equal(aiSuspicious.level, "high");
+  assert.equal(aiSuspicious.badgeBg, "#DC2626");
+
+  const safeOfficial = computeToolbarRiskPresentation({
+    hostname: "github.com",
+    rootDomain: "github.com",
+    protocol: "https"
+  });
+  assert.equal(safeOfficial.level, "safe");
+  assert.equal(safeOfficial.badgeText, "");
+  assert.ok(safeOfficial.title.includes("GitHub"));
+
+  const inactiveLocal = computeToolbarRiskPresentation({
+    hostname: "localhost",
+    rootDomain: "localhost",
+    protocol: "http"
+  });
+  assert.equal(inactiveLocal.level, "inactive");
+  assert.equal(inactiveLocal.badgeText, "");
 });
 
 // === 3. Live Network Signals & Progressive Query Tests ===
