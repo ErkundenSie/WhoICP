@@ -241,7 +241,11 @@ function renderAiError(aiCard, message, hostname, data) {
 }
 
 function renderAiVerdict(aiCard, result, hostname, data) {
-  aiCard.className = `ai-card verdict-${result.verdict || "caution"}`;
+  const verdict = result.verdict || "caution";
+  const isPositive = verdict === "official" || verdict === "trusted";
+  const autoExpand = verdict === "suspicious";
+
+  aiCard.className = `ai-card verdict-${verdict}`;
   aiCard.replaceChildren();
 
   const head = el("div", "ai-head");
@@ -249,15 +253,16 @@ function renderAiVerdict(aiCard, result, hostname, data) {
   const verdictPill = el("span", "ai-verdict-pill");
   verdictPill.append(
     el("span", "ai-dot"),
-    document.createTextNode(VERDICT_LABELS[result.verdict] || "需谨慎核验")
+    document.createTextNode(VERDICT_LABELS[verdict] || "需谨慎核验")
   );
   badges.append(
     verdictPill,
     el("span", "ai-official-tag", OFFICIAL_LABELS[result.isOfficial] || "待核验")
   );
 
+  const scoreTier = result.score >= 75 ? "high" : result.score >= 45 ? "mid" : "low";
   const right = el("div", "ai-head-right");
-  right.append(el("span", "ai-score", `${result.score} 分`));
+  right.append(el("span", `ai-score ${scoreTier}`, `${result.score} 分`));
   const reBtn = el("button", "ai-mini-btn", "重测");
   reBtn.type = "button";
   reBtn.title = "忽略缓存重新执行 AI 鉴别";
@@ -270,26 +275,55 @@ function renderAiVerdict(aiCard, result, hostname, data) {
   const body = el("div", "ai-body");
   body.append(el("p", "ai-summary", result.summary));
 
-  if (Array.isArray(result.reasons) && result.reasons.length > 0) {
-    const ul = el("ul", "ai-list");
-    for (const reason of result.reasons) {
-      ul.append(el("li", "", reason));
+  const reasons = Array.isArray(result.reasons) ? result.reasons : [];
+  const risks = Array.isArray(result.risks) ? result.risks : [];
+  const hasDetails = reasons.length > 0 || risks.length > 0;
+
+  if (hasDetails) {
+    const details = el("div", `ai-details${autoExpand ? "" : " hidden"}`);
+
+    if (reasons.length > 0) {
+      const ul = el("ul", "ai-list");
+      for (const reason of reasons) {
+        ul.append(el("li", "", reason));
+      }
+      details.append(ul);
     }
-    body.append(ul);
+
+    if (risks.length > 0) {
+      const riskBox = el("div", `ai-risks${isPositive ? " subtle" : ""}`);
+      const prefix = isPositive ? "补充提示：" : "风险提示：";
+      riskBox.textContent = `${prefix}${risks.join("；")}`;
+      details.append(riskBox);
+    }
+
+    const meta = el("div", "ai-meta");
+    meta.append(
+      el("span", "", "AI 研判仅供参考"),
+      el("span", "", result._fromCache ? `${result._model || "AI"} · 已缓存` : (result._model || "AI"))
+    );
+    details.append(meta);
+
+    const toggleRow = el("button", "ai-details-toggle");
+    toggleRow.type = "button";
+    toggleRow.setAttribute("aria-expanded", String(autoExpand));
+
+    const summaryCount = reasons.length > 0 ? `${reasons.length} 条依据` : "详情";
+    const riskHint = risks.length > 0 ? (isPositive ? " · 含提示" : " · 含风险提醒") : "";
+    const leftText = el("span", "ai-toggle-label", autoExpand ? "收起分析详情" : `查看 ${summaryCount}${riskHint}`);
+    const rightMeta = el("span", "ai-toggle-right", autoExpand ? "收起 ▴" : `${result._model || "AI"} ▾`);
+    toggleRow.append(leftText, rightMeta);
+
+    toggleRow.addEventListener("click", () => {
+      const expanded = details.classList.toggle("hidden") === false;
+      toggleRow.setAttribute("aria-expanded", String(expanded));
+      leftText.textContent = expanded ? "收起分析详情" : `查看 ${summaryCount}${riskHint}`;
+      rightMeta.textContent = expanded ? "收起 ▴" : `${result._model || "AI"} ▾`;
+    });
+
+    body.append(details, toggleRow);
   }
 
-  if (Array.isArray(result.risks) && result.risks.length > 0) {
-    const riskBox = el("div", "ai-risks");
-    riskBox.textContent = `风险提示：${result.risks.join("；")}`;
-    body.append(riskBox);
-  }
-
-  const meta = el("div", "ai-meta");
-  meta.append(
-    el("span", "", "AI 研判仅供参考，请结合下方原始记录核实"),
-    el("span", "", result._fromCache ? `${result._model || "AI"} · 已缓存` : (result._model || "AI"))
-  );
-  body.append(meta);
   aiCard.append(body);
 }
 

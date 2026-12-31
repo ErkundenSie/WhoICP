@@ -675,7 +675,10 @@ body {
 }
 
 .ai-score {
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--iq-surface);
   border: 1px solid var(--iq-border);
@@ -685,28 +688,51 @@ body {
   color: var(--iq-text);
 }
 
+.ai-score.high {
+  background: var(--iq-accent-soft);
+  border-color: rgba(8, 127, 111, 0.25);
+  color: var(--iq-accent-strong);
+}
+
+.ai-score.mid {
+  background: var(--iq-warn-bg);
+  border-color: var(--iq-warn-border);
+  color: var(--iq-warn-text);
+}
+
+.ai-score.low {
+  background: var(--iq-err-bg);
+  border-color: var(--iq-err-border);
+  color: var(--iq-err-text);
+}
+
 .ai-mini-btn {
-  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--iq-border);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--iq-surface);
   color: var(--iq-text-muted);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 
 .ai-mini-btn:hover {
   color: var(--iq-text);
   border-color: #c5d2ce;
+  background: var(--iq-surface-subtle);
 }
 
 .ai-body {
-  padding: 9px 11px;
+  padding: 8px 11px 7px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .ai-summary {
@@ -715,6 +741,17 @@ body {
   font-weight: 600;
   color: var(--iq-text);
   line-height: 1.45;
+}
+
+.ai-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.ai-details.hidden {
+  display: none;
 }
 
 .ai-list {
@@ -738,6 +775,15 @@ body {
   line-height: 1.45;
 }
 
+.ai-risks.subtle {
+  padding: 5px 8px;
+  border: none;
+  border-left: 2.5px solid #cbd5e1;
+  border-radius: 0 6px 6px 0;
+  background: var(--iq-surface-subtle);
+  color: var(--iq-text-muted);
+}
+
 .ai-card.verdict-suspicious .ai-risks {
   background: var(--iq-err-bg);
   border-color: var(--iq-err-border);
@@ -750,6 +796,36 @@ body {
   justify-content: space-between;
   font-size: 10.5px;
   color: var(--iq-text-soft);
+}
+
+.ai-details-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0 1px;
+  border: none;
+  border-top: 1px solid var(--iq-border-soft);
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ai-toggle-label {
+  color: var(--iq-accent-strong);
+  font-weight: 600;
+}
+
+.ai-details-toggle:hover .ai-toggle-label {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-toggle-right {
+  color: var(--iq-text-soft);
+  font-size: 10.5px;
 }
 
 .ai-loading {
